@@ -1,0 +1,183 @@
+name: build-apk
+on: workflow_dispatch
+env:
+  KEEP_LANGS: "id"
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build situs
+        run: |
+          npm install
+          npm run build
+      - name: Siapkan proyek Android
+        run: |
+          SITE=$(find . -path ./node_modules -prune -o -name index.html -path '*dist/index.html' -print | head -1 | xargs -r dirname)
+          echo "Situs: $SITE"
+          [ -n "$SITE" ] || exit 1
+          A=apk/app/src/main
+          mkdir -p $A/assets $A/java/com/z/nomadmanual
+          cp -r "$SITE" $A/assets/site
+          cd $A/assets/site
+          for l in ar cs de es fr he hi id it ja ko ms nl pl pt ru sv th tr vi zh-hans zh-hant; do
+            case " $KEEP_LANGS " in *" $l "*) continue;; esac
+            rm -rf "$l"
+            rm -f assets/${l}_*
+          done
+          if grep -q '/manual/assets/' index.html; then BASE=/manual/; else BASE=/; fi
+          if [ -f id/index.html ]; then START="${BASE}id/index.html"; else START="${BASE}index.html"; fi
+          cd - > /dev/null
+
+          cat > apk/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'NomadManual'
+          include ':app'
+          EOF
+
+          cat > apk/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+
+          cat > apk/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.z.nomadmanual'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'com.z.nomadmanual'
+              minSdk 21
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+          }
+          EOF
+
+          cat > $A/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application
+              android:label="Nomad Manual"
+              android:icon="@android:drawable/sym_def_app_icon"
+              android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat > $A/java/com/z/nomadmanual/MainActivity.java <<'EOF'
+          package com.z.nomadmanual;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.io.ByteArrayInputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.util.HashMap;
+
+          public class MainActivity extends Activity {
+            static final String HOST = "appassets.androidplatform.net";
+            static final String BASE = "__BASE__";
+            WebView web;
+
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this);
+              setContentView(web);
+              WebSettings s = web.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(false);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              web.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  Uri u = r.getUrl();
+                  if (HOST.equals(u.getHost())) return false;
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) {}
+                  return true;
+                }
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                  Uri u = r.getUrl();
+                  if (!HOST.equals(u.getHost())) return null;
+                  return serve(u.getPath());
+                }
+              });
+              web.loadUrl("https://" + HOST + "__START__");
+            }
+
+            WebResourceResponse serve(String p) {
+              if (p == null || p.isEmpty()) p = "/";
+              String b = BASE.substring(0, BASE.length() - 1);
+              if (!b.isEmpty() && (p.equals(b) || p.startsWith(BASE))) p = p.substring(b.length());
+              if (p.isEmpty() || p.endsWith("/")) p += "index.html";
+              String[] tries = { p, p + ".html" };
+              for (String t : tries) {
+                try {
+                  InputStream in = getAssets().open("site" + t);
+                  return new WebResourceResponse(mime(t), "UTF-8", in);
+                } catch (IOException e) { }
+              }
+              return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                  new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+            }
+
+            String mime(String p) {
+              p = p.toLowerCase();
+              if (p.endsWith(".html")) return "text/html";
+              if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
+              if (p.endsWith(".css")) return "text/css";
+              if (p.endsWith(".json")) return "application/json";
+              if (p.endsWith(".png")) return "image/png";
+              if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+              if (p.endsWith(".webp")) return "image/webp";
+              if (p.endsWith(".gif")) return "image/gif";
+              if (p.endsWith(".svg")) return "image/svg+xml";
+              if (p.endsWith(".mp4")) return "video/mp4";
+              if (p.endsWith(".woff2")) return "font/woff2";
+              if (p.endsWith(".ico")) return "image/x-icon";
+              if (p.endsWith(".txt")) return "text/plain";
+              return "application/octet-stream";
+            }
+
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          EOF
+
+          sed -i "s#__BASE__#$BASE#; s#__START__#$START#" $A/java/com/z/nomadmanual/MainActivity.java
+      - name: Build APK
+        run: gradle -p apk assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nomad-manual-apk
+          path: apk/app/build/outputs/apk/debug/app-debug.apk
