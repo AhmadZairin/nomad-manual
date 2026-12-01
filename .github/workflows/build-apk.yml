@@ -25,7 +25,7 @@ jobs:
           npm run build
       - name: Siapkan proyek Android
         run: |
-          SITE=$(find . -path ./node_modules -prune -o -name index.html -path '*dist/index.html' -print | head -1 | xargs -r dirname)
+          SITE=$(find . -path ./node_modules -prune -o -name hashmap.json -print | head -1 | xargs -r dirname)
           echo "Situs: $SITE"
           [ -n "$SITE" ] || exit 1
           A=apk/app/src/main
