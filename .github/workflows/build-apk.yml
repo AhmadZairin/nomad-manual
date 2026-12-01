@@ -107,6 +107,12 @@ jobs:
           public class MainActivity extends Activity {
             static final String HOST = "appassets.androidplatform.net";
             static final String BASE = "__BASE__";
+            static final String ZOOM_JS =
+                "(function(){var m=document.querySelector('meta[name=viewport]');"
+              + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+              + "m.content='width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=10,user-scalable=yes';"
+              + "if(!document.getElementById('zoomfix')){var s=document.createElement('style');s.id='zoomfix';"
+              + "s.textContent='*{touch-action:auto!important}';document.head.appendChild(s);}})();";
             WebView web;
 
             @Override protected void onCreate(Bundle b) {
@@ -118,12 +124,18 @@ jobs:
               s.setDomStorageEnabled(true);
               s.setAllowFileAccess(false);
               s.setMediaPlaybackRequiresUserGesture(false);
+              s.setSupportZoom(true);
+              s.setBuiltInZoomControls(true);
+              s.setDisplayZoomControls(false);
               web.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                   Uri u = r.getUrl();
                   if (HOST.equals(u.getHost())) return false;
                   try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) {}
                   return true;
+                }
+                @Override public void onPageFinished(WebView v, String url) {
+                  v.evaluateJavascript(ZOOM_JS, null);
                 }
                 @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                   Uri u = r.getUrl();
