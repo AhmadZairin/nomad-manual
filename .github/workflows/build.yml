@@ -1,0 +1,28 @@
+name: build-manual
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run build
+      - run: npm run pdf
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nomad-manual
+          path: |
+            docs/.vitepress/dist
+            docs/.vuepress/dist
+            dist
+            build
+            out
+            *.pdf
+            docs/*.pdf
+          if-no-files-found: warn￼Enter
